@@ -1,24 +1,12 @@
-import { useState } from 'react';
 import { StyleSheet, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 
 export default function HomeScreen() {
-  const [isGameStarted, setIsGameStarted] = useState(false);
-
-  if (isGameStarted) {
-    return (
-      <ThemedView style={styles.gameContainer}>
-        <ThemedText type="title" style={styles.gameTitle}>
-          게임 시작
-        </ThemedText>
-      </ThemedView>
-    );
-  }
-
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
@@ -26,9 +14,12 @@ export default function HomeScreen() {
           <ThemedText type="title" style={styles.title}>
             Depence Game
           </ThemedText>
+          <ThemedText style={styles.subtitle}>
+            성을 지켜라! 룰렛으로 강해지자
+          </ThemedText>
         </ThemedView>
 
-        <TouchableOpacity style={styles.startButton} onPress={() => setIsGameStarted(true)}>
+        <TouchableOpacity style={styles.startButton} onPress={() => router.push('/game')}>
           <ThemedText style={styles.startButtonText}>게임 시작하기</ThemedText>
         </TouchableOpacity>
       </SafeAreaView>
@@ -46,15 +37,20 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     paddingHorizontal: Spacing.four,
-    paddingBottom: BottomTabInset + Spacing.three,
+    paddingBottom: Spacing.six,
   },
   heroSection: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: Spacing.two,
   },
   title: {
     textAlign: 'center',
+  },
+  subtitle: {
+    textAlign: 'center',
+    opacity: 0.6,
   },
   startButton: {
     backgroundColor: '#3c87f7',
@@ -67,13 +63,5 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 18,
     fontWeight: '700',
-  },
-  gameContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gameTitle: {
-    textAlign: 'center',
   },
 });
