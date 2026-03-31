@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,78 +9,153 @@ import {
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withDecay,
+  withDelay,
+  withTiming,
+  Easing,
   runOnJS,
 } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { ALL_ICON_TYPES, IconType, ICON_COLORS, ICON_LABELS } from '../constants/upgrades';
 import { RouletteResult } from '../store/gameStore';
 
-const SLOT_WIDTH = 70;
-const SLOT_COUNT = 6;
-const VISIBLE_SLOTS = 5;
-const STRIP_WIDTH = SLOT_WIDTH * SLOT_COUNT;
+const SLOT_SIZE = 90;
+const STRIP_RANDOM_COUNT = 20;
+const TARGET_TRANSLATE_Y = -(STRIP_RANDOM_COUNT * SLOT_SIZE); // -1800
+
+const SLOT_CONFIGS = [
+  { delay: 0,    duration: 1800 },
+  { delay: 200,  duration: 1900 },
+  { delay: 400,  duration: 2000 },
+  { delay: 600,  duration: 2100 },
+  { delay: 800,  duration: 2200 },
+  { delay: 1000, duration: 2300 },
+] as const;
+
+function buildStrip(resultIcon: IconType): IconType[] {
+  const randoms = Array.from(
+    { length: STRIP_RANDOM_COUNT },
+    () => ALL_ICON_TYPES[Math.floor(Math.random() * ALL_ICON_TYPES.length)],
+  );
+  return [...randoms, resultIcon];
+}
+
+function buildInitialStrips(): IconType[][] {
+  return Array.from({ length: 6 }, () =>
+    Array.from(
+      { length: STRIP_RANDOM_COUNT + 1 },
+      () => ALL_ICON_TYPES[Math.floor(Math.random() * ALL_ICON_TYPES.length)],
+    ),
+  );
+}
+
+interface SlotColumnProps {
+  strip: IconType[];
+  delay: number;
+  duration: number;
+  isSpinning: boolean;
+  isHighlighted: boolean;
+  onStopComplete?: () => void;
+}
+
+const SlotColumn = ({ strip, delay, duration, isSpinning, isHighlighted, onStopComplete }: SlotColumnProps) => {
+  const translateY = useSharedValue(0);
+
+  useEffect(() => {
+    if (!isSpinning) return;
+    translateY.value = 0;
+    translateY.value = withDelay(
+      delay,
+      withTiming(
+        TARGET_TRANSLATE_Y,
+        {
+          duration,
+          easing: Easing.bezier(0.12, 0.8, 0.2, 1.0),
+        },
+        (finished) => {
+          'worklet';
+          if (finished && onStopComplete) {
+            runOnJS(onStopComplete)();
+          }
+        },
+      ),
+    );
+  }, [isSpinning]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  const resultIcon = strip[STRIP_RANDOM_COUNT];
+
+  return (
+    <View
+      style={[
+        styles.slotWindow,
+        isHighlighted && {
+          borderColor: ICON_COLORS[resultIcon],
+          borderWidth: 3,
+          backgroundColor: ICON_COLORS[resultIcon] + '22',
+        },
+      ]}
+    >
+      <Animated.View style={[styles.slotStrip, animStyle]}>
+        {strip.map((icon, i) => (
+          <View
+            key={i}
+            style={[styles.slotCell, { backgroundColor: ICON_COLORS[icon] + '22' }]}
+          >
+            <Text style={styles.slotIcon}>{ICON_LABELS[icon]}</Text>
+          </View>
+        ))}
+      </Animated.View>
+    </View>
+  );
+};
 
 interface Props {
   gold: number;
   rouletteCost: number;
   onSpin: () => RouletteResult | null;
-  onProceed: () => void; // 결과 확인 후 업그레이드 선택으로 이동
-  onClose: () => void;   // 스핀 없이 닫기
+  onProceed: () => void;
+  onClose: () => void;
 }
 
 export const RouletteModal = ({ gold, rouletteCost, onSpin, onProceed, onClose }: Props) => {
   const canAfford = gold >= rouletteCost;
-  const [result, setResult] = useState<RouletteResult | null>(null);
+  const [strips, setStrips] = useState<IconType[][]>(buildInitialStrips);
   const [isSpinning, setIsSpinning] = useState(false);
-  const translateX = useSharedValue(0);
+  const [showResult, setShowResult] = useState(false);
+  const [result, setResult] = useState<RouletteResult | null>(null);
+  const currentSpinResult = useRef<RouletteResult | null>(null);
+  const didAutoSpin = useRef(false);
 
-  // 랜덤 슬롯 스트립 (룰렛 결과가 반영된 긴 배열)
-  const [slotStrip, setSlotStrip] = useState<IconType[]>(() =>
-    Array.from({ length: 30 }, () => ALL_ICON_TYPES[Math.floor(Math.random() * ALL_ICON_TYPES.length)]),
-  );
+  const handleAllStopped = useCallback(() => {
+    const r = currentSpinResult.current;
+    if (r) setResult(r);
+    setShowResult(true);
+    setIsSpinning(false);
+  }, []);
 
   const handleSpin = useCallback(() => {
     if (!canAfford || isSpinning) return;
-    setIsSpinning(true);
 
     const spinResult = onSpin();
-    if (!spinResult) {
-      setIsSpinning(false);
-      return;
-    }
+    if (!spinResult) return;
 
-    // 슬롯 스트립 업데이트: 마지막 6칸에 결과 반영
-    const newStrip = Array.from({ length: 24 }, () =>
-      ALL_ICON_TYPES[Math.floor(Math.random() * ALL_ICON_TYPES.length)],
-    );
-    const resultStrip = [...newStrip, ...spinResult.slots];
-    setSlotStrip(resultStrip);
+    currentSpinResult.current = spinResult;
+    setShowResult(false);
+    setResult(null);
 
-    // 목표 위치: 마지막 6칸 중앙에 정렬
-    const targetOffset = -(resultStrip.length - VISIBLE_SLOTS) * SLOT_WIDTH;
-    const startV = -800 - Math.random() * 400;
+    const newStrips = spinResult.slots.map((icon) => buildStrip(icon));
+    setStrips(newStrips);
+    setIsSpinning(true);
+  }, [canAfford, isSpinning, onSpin]);
 
-    translateX.value = 0;
-    translateX.value = withDecay(
-      {
-        velocity: startV,
-        deceleration: 0.997,
-        clamp: [targetOffset - 20, 0],
-      },
-      (finished) => {
-        'worklet';
-        if (finished) {
-          runOnJS(setResult)(spinResult);
-          runOnJS(setIsSpinning)(false);
-        }
-      },
-    );
-  }, [canAfford, isSpinning, onSpin, translateX]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }));
+  useEffect(() => {
+    if (didAutoSpin.current) return;
+    didAutoSpin.current = true;
+    handleSpin();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <View style={styles.overlay}>
@@ -88,48 +163,35 @@ export const RouletteModal = ({ gold, rouletteCost, onSpin, onProceed, onClose }
         <Text style={styles.title}>🎰 룰렛</Text>
         <Text style={styles.cost}>비용: {rouletteCost}G (보유: {gold}G)</Text>
 
-        {/* 슬롯 뷰 */}
-        <View style={styles.slotWindow}>
-          {/* 중앙 포인터 */}
-          <View style={styles.pointer} />
-          <Animated.View style={[styles.slotStrip, animStyle]}>
-            {slotStrip.map((icon, i) => (
-              <View
-                key={i}
-                style={[styles.slot, { backgroundColor: ICON_COLORS[icon] + '33' }]}
-              >
-                <Text style={styles.slotIcon}>{ICON_LABELS[icon]}</Text>
-              </View>
-            ))}
-          </Animated.View>
+        {/* 6개 슬롯 그리드 (3x2) */}
+        <View style={styles.slotGrid}>
+          {strips.map((strip, i) => (
+            <SlotColumn
+              key={i}
+              strip={strip}
+              delay={SLOT_CONFIGS[i].delay}
+              duration={SLOT_CONFIGS[i].duration}
+              isSpinning={isSpinning}
+              isHighlighted={showResult && result != null && strip[STRIP_RANDOM_COUNT] === result.dominantIcon}
+              onStopComplete={i === 5 ? handleAllStopped : undefined}
+            />
+          ))}
         </View>
 
-        {/* 결과 표시 */}
-        {result && (
-          <View style={styles.resultContainer}>
-            <Text style={styles.resultTitle}>결과!</Text>
-            <View style={styles.resultSlots}>
-              {result.slots.map((icon, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.resultSlot,
-                    icon === result.dominantIcon && styles.resultSlotHighlight,
-                    { borderColor: ICON_COLORS[icon] },
-                  ]}
-                >
-                  <Text style={styles.resultIcon}>{ICON_LABELS[icon]}</Text>
-                </View>
-              ))}
-            </View>
-            <Text style={styles.dominantText}>
-              우세 아이콘: {ICON_LABELS[result.dominantIcon]} ({result.dominantIcon})
+        {/* 결과 텍스트 */}
+        {showResult && result && (
+          <View style={styles.resultInfo}>
+            <Text style={styles.resultLabel}>우세 속성</Text>
+            <Text style={[styles.resultIcon, { color: ICON_COLORS[result.dominantIcon] }]}>
+              {ICON_LABELS[result.dominantIcon]}
             </Text>
+            <Text style={styles.resultName}>{result.dominantIcon}</Text>
           </View>
         )}
 
+        {/* 버튼 */}
         <View style={styles.buttons}>
-          {!result ? (
+          {!showResult ? (
             <>
               <TouchableOpacity
                 style={[styles.spinButton, (!canAfford || isSpinning) && styles.buttonDisabled]}
@@ -179,73 +241,48 @@ const styles = StyleSheet.create({
     color: '#FFD700',
     fontSize: 14,
   },
+  slotGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    width: SLOT_SIZE * 3 + 8 * 2,
+  },
   slotWindow: {
-    width: SLOT_WIDTH * VISIBLE_SLOTS,
-    height: SLOT_WIDTH,
+    width: SLOT_SIZE,
+    height: SLOT_SIZE,
     overflow: 'hidden',
     borderRadius: 12,
     borderWidth: 2,
     borderColor: '#444',
-    position: 'relative',
-  },
-  pointer: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: SLOT_WIDTH * 2,
-    width: SLOT_WIDTH,
-    borderLeftWidth: 2,
-    borderRightWidth: 2,
-    borderColor: '#FFD700',
-    zIndex: 10,
   },
   slotStrip: {
-    flexDirection: 'row',
-    height: SLOT_WIDTH,
+    flexDirection: 'column',
   },
-  slot: {
-    width: SLOT_WIDTH,
-    height: SLOT_WIDTH,
+  slotCell: {
+    width: SLOT_SIZE,
+    height: SLOT_SIZE,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRightWidth: 1,
-    borderColor: '#333',
   },
   slotIcon: {
-    fontSize: 32,
+    fontSize: 36,
   },
-  resultContainer: {
+  resultInfo: {
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
   },
-  resultTitle: {
-    color: '#FFD700',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  resultSlots: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  resultSlot: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 8,
-    borderWidth: 2,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  resultSlotHighlight: {
-    backgroundColor: 'rgba(255,215,0,0.2)',
+  resultLabel: {
+    color: '#aaa',
+    fontSize: 13,
   },
   resultIcon: {
-    fontSize: 22,
+    fontSize: 40,
   },
-  dominantText: {
-    color: '#ccc',
-    fontSize: 12,
-    textAlign: 'center',
+  resultName: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
   },
   buttons: {
     flexDirection: 'row',

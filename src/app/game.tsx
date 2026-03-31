@@ -36,6 +36,7 @@ export default function GameScreen() {
   const startWave = useGameStore((s) => s.startWave);
   const openRoulette = useGameStore((s) => s.openRoulette);
   const closeRoulette = useGameStore((s) => s.closeRoulette);
+  const skipToNextWave = useGameStore((s) => s.skipToNextWave);
   const proceedToUpgrade = useGameStore((s) => s.proceedToUpgrade);
   const resetGame = useGameStore((s) => s.resetGame);
 
@@ -118,6 +119,10 @@ export default function GameScreen() {
     if (gold >= rouletteCost) openRoulette();
   }, [gold, rouletteCost, openRoulette]);
 
+  const handleSkipWave = useCallback(() => {
+    skipToNextWave();
+  }, [skipToNextWave]);
+
   const handleRestart = useCallback(() => {
     resetPool();
     resetGame();
@@ -164,6 +169,7 @@ export default function GameScreen() {
         rouletteCost={rouletteCost}
         acquiredSkills={acquiredSkills}
         onRoulettePress={handleRoulettePress}
+        onSkipWave={handleSkipWave}
         canAffordRoulette={gold >= rouletteCost}
         gamePhase={gamePhase}
       />

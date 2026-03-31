@@ -12,6 +12,7 @@ interface Props {
   rouletteCost: number;
   acquiredSkills: SkillInstance[];
   onRoulettePress: () => void;
+  onSkipWave: () => void;
   canAffordRoulette: boolean;
   gamePhase: string;
 }
@@ -25,6 +26,7 @@ export const HUD = ({
   rouletteCost,
   acquiredSkills,
   onRoulettePress,
+  onSkipWave,
   canAffordRoulette,
   gamePhase,
 }: Props) => {
@@ -71,9 +73,14 @@ export const HUD = ({
         </View>
       )}
 
-      {/* 하단 룰렛 버튼 */}
-      {(gamePhase === 'playing' || gamePhase === 'roulette') && (
+      {/* 하단 버튼 영역 */}
+      {(gamePhase === 'playing' || gamePhase === 'wave_end' || gamePhase === 'roulette') && (
         <View style={styles.bottomBar}>
+          {gamePhase === 'wave_end' && (
+            <TouchableOpacity style={styles.nextWaveButton} onPress={onSkipWave}>
+              <Text style={styles.nextWaveButtonText}>▶ 다음 웨이브</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={[styles.rouletteButton, !canAffordRoulette && styles.rouletteButtonDisabled]}
             onPress={onRoulettePress}
@@ -163,6 +170,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom: 40,
     paddingHorizontal: 16,
+    gap: 10,
+  },
+  nextWaveButton: {
+    backgroundColor: '#27ae60',
+    paddingVertical: 10,
+    paddingHorizontal: 32,
+    borderRadius: 24,
+  },
+  nextWaveButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
   },
   rouletteButton: {
     backgroundColor: '#8e44ad',

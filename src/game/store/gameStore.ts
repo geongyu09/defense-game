@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { ALL_ICON_TYPES, IconType, Upgrade, UPGRADE_POOL } from '../constants/upgrades';
 import { SkillInstance, SkillType, createSkillInstance } from '../constants/skills';
 
-export type GamePhase = 'idle' | 'playing' | 'roulette' | 'upgrade' | 'game_over';
+export type GamePhase = 'idle' | 'playing' | 'wave_end' | 'roulette' | 'upgrade' | 'game_over';
 
 export interface CharacterStats {
   attackDamage: number;
@@ -52,6 +52,7 @@ interface GameState {
   waveComplete: () => void;
   openRoulette: () => void;
   closeRoulette: () => void;
+  skipToNextWave: () => void;
   resetGame: () => void;
   updateSkillCooldowns: (skillType: SkillType, cooldownMs: number) => void;
 }
@@ -208,7 +209,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   waveComplete: () =>
     set((state) => ({
       wave: state.wave + 1,
-      gamePhase: 'roulette',
+      gamePhase: 'wave_end',
     })),
 
   proceedToUpgrade: () => set({ gamePhase: 'upgrade' }),
@@ -216,6 +217,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   openRoulette: () => set({ gamePhase: 'roulette' }),
 
   closeRoulette: () => set({ gamePhase: 'playing' }),
+
+  skipToNextWave: () => set({ gamePhase: 'playing' }),
 
   resetGame: () => set({ ...INITIAL_STATE }),
 
